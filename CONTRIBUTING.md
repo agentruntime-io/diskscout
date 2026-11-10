@@ -9,6 +9,10 @@ You need Windows 10 or 11 and Go 1.25. There are no other dependencies.
     go test ./...
     go build -trimpath -ldflags "-s -w -H windowsgui" -o DiskScout.exe .
 
+The icon of `DiskScout.exe` is drawn from `ui/icon.svg`. After changing that file, run `go run tools/icongen/main.go` from the
+repository root: it rewrites `rsrc_windows_amd64.syso` (the icon resource the Go linker picks up by its name, nothing to
+configure), `docs/brand/diskscout.ico` and `docs/brand/icon-512.png`. Commit all three with the change.
+
 To work on the window (`ui/`: plain HTML, CSS and JavaScript, no build step), serve the files from disk and reload the page
 after each edit:
 
