@@ -86,6 +86,16 @@ func (h *Hub) idleFor() (time.Duration, bool) {
 	return time.Since(h.emptySince), true
 }
 
+// forgetIdle starts counting how long nobody has been watching again from now. After the computer sleeps the window cannot have
+// reconnected yet, so the time it was away must not count.
+func (h *Hub) forgetIdle() {
+	h.mu.Lock()
+	if len(h.clients) == 0 {
+		h.emptySince = time.Now()
+	}
+	h.mu.Unlock()
+}
+
 // Broadcast never blocks: a window that is too slow to read simply misses an update, and every event is a
 // "this changed, fetch it" hint or a complete snapshot, so the next one repairs it.
 func (h *Hub) Broadcast(event string, v any) {

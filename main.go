@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 )
 
@@ -85,6 +86,7 @@ func main() {
 	}
 
 	var profile string
+	var windowAlive atomic.Bool // our own app window's process is running: its ending, not a dropped connection, is what closes us
 	started := time.Now()
 	switch {
 	case *noWindow:
@@ -98,8 +100,10 @@ func main() {
 			log.Printf("no app window: %v; using the default browser", err)
 			exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
 		} else {
+			windowAlive.Store(true)
 			go func() {
 				cmd.Wait()
+				windowAlive.Store(false)
 				if time.Since(started) > 5*time.Second { // a quick exit means it handed over to a running browser
 					log.Printf("window closed")
 					stop()
@@ -123,6 +127,7 @@ func main() {
 		}
 	}()
 	if *idle > 0 && !*noWindow {
+		guard := &idleGuard{hub: app.hub, limit: *idle, started: started, windowAlive: windowAlive.Load}
 		go func() { // belt and braces: quit if the window is gone without the process telling us
 			t := time.NewTicker(time.Second)
 			defer t.Stop()
@@ -130,12 +135,9 @@ func main() {
 				select {
 				case <-ctx.Done():
 					return
-				case <-t.C:
-					if d, ok := app.hub.idleFor(); ok && d > *idle {
-						log.Printf("no window for %s, quitting", d.Round(time.Second))
-						stop()
-					} else if !ok && !app.hub.wasConnected() && time.Since(started) > 2*time.Minute {
-						log.Printf("no window ever connected, quitting")
+				case now := <-t.C:
+					if why := guard.check(now); why != "" {
+						log.Print(why)
 						stop()
 					}
 				}
