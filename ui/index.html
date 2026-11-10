@@ -63,6 +63,11 @@
     <nav id="crumbs" aria-label="Folder path"></nav>
     <label class="search" title="Filter files of 1 MB and up. Separate terms with spaces; all must match.&#10;&#10;*.mov|*.mp4   names (| means or)&#10;&gt;500MB   &lt;10MB   size&#10;&lt;30d   &gt;1y   age&#10;type:video   dup   -node_modules"><svg class="ic"><use href="#i-search"/></svg>
       <input type="search" id="filter" placeholder="Filter files, e.g. &gt;500MB type:video" autocomplete="off" spellcheck="false"></label>
+    <div class="detailbtns" role="group" aria-label="Map detail">
+      <button id="detLess" class="iconbtn" type="button" aria-label="Less detail" title="Less detail (-): only the big blocks, folders open later">&minus;</button>
+      <span class="detlevel">Detail <b id="detLevel">4</b></span>
+      <button id="detMore" class="iconbtn" type="button" aria-label="More detail" title="More detail (+): smaller blocks, folders open sooner">+</button>
+    </div>
     <button class="btn livebtn" id="liveBtn" type="button" aria-pressed="true"><span class="dot"></span>Live</button>
     <details class="viewmenu" id="viewMenu"><summary><svg class="ic sm"><use href="#i-sliders"/></svg>View</summary>
       <div class="pop">

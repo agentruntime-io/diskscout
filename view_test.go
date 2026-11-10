@@ -297,6 +297,81 @@ func TestDeepNestingStaysWithinItsBudget(t *testing.T) {
 	}
 }
 
+// A small budget must go to the folders with the most room on the map. Opening folders in the order they are found would spend
+// it all inside the first big folder and leave the next-biggest one blank.
+func TestBiggestFoldersOpenFirst(t *testing.T) {
+	root := t.TempDir()
+	for i := 0; i < 20; i++ {
+		write(t, filepath.Join(root, "big", fmt.Sprintf("x%02d", i), "f.bin"), 2*MiB, byte(i))
+	}
+	for i := 0; i < 5; i++ {
+		write(t, filepath.Join(root, "mid", fmt.Sprintf("y%d", i), "f.bin"), 2*MiB, byte(100+i))
+	}
+	tree := scan(t, ScanOpts{Roots: []string{root}, MinNode: MiB, MinFile: MiB}).Tree()
+	it := mustView(t, tree, root, ViewOpts{Depth: 3, Limit: 60, Budget: 30})
+	k := kinds(it.Children)
+	if len(k["big"].Children) != 20 {
+		t.Fatalf("the biggest folder should open first, got %d children", len(k["big"].Children))
+	}
+	if len(k["mid"].Children) != 5 {
+		t.Fatalf("the second biggest folder must open before the small folders inside the first, got %d children", len(k["mid"].Children))
+	}
+}
+
+func TestMinFracLeavesTinyBlocksOut(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "big", "huge.bin"), 60*MiB, 1)
+	write(t, filepath.Join(root, "big", "mid.bin"), 10*MiB, 2)
+	write(t, filepath.Join(root, "big", "tiny.bin"), 2*MiB, 3)
+	write(t, filepath.Join(root, "other", "o.bin"), 5*MiB, 4)
+	for i := 0; i < 4; i++ {
+		write(t, filepath.Join(root, "crumbs", fmt.Sprintf("c%d.bin", i)), MiB+MiB/2, byte(10+i))
+	}
+	tree := scan(t, ScanOpts{Roots: []string{root}, MinNode: MiB, MinFile: MiB}).Tree()
+
+	all := kinds(mustView(t, tree, root, ViewOpts{Depth: 3, Limit: 60}).Children)
+	if len(all["big"].Children) != 3 || len(all["crumbs"].Children) != 4 {
+		t.Fatalf("without a minimum nothing is left out: big has %d, crumbs %d", len(all["big"].Children), len(all["crumbs"].Children))
+	}
+
+	k := kinds(mustView(t, tree, root, ViewOpts{Depth: 3, Limit: 60, MinFrac: 0.05}).Children) // 5% of 83 MiB is about 4 MiB
+	big := kinds(k["big"].Children)
+	if len(big) != 3 || big["huge.bin"].Size != 60*MiB || big["mid.bin"].Size != 10*MiB {
+		t.Fatalf("big should keep its two big files and fold the tiny one: %+v", big)
+	}
+	if lump := big["+1 more"]; lump.Kind != "small" || lump.Size != 2*MiB {
+		t.Fatalf("what was left out should be counted in one block: %+v", big)
+	}
+	if len(k["other"].Children) != 1 {
+		t.Fatalf("a file above the minimum stays: %+v", k["other"].Children)
+	}
+	if k["crumbs"].Size != 6*MiB || len(k["crumbs"].Children) != 0 {
+		t.Fatalf("a folder whose contents are all below the minimum is drawn whole, not as one lump: %+v", k["crumbs"])
+	}
+}
+
+func TestDepthReachesAsDeepAsAsked(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, "d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "f.bin"), 2*MiB, 1)
+	tree := scan(t, ScanOpts{Roots: []string{root}, MinNode: MiB, MinFile: MiB}).Tree()
+	var levels func(Item) int
+	levels = func(it Item) int {
+		n := 0
+		for _, c := range it.Children {
+			if d := 1 + levels(c); d > n {
+				n = d
+			}
+		}
+		return n
+	}
+	if n := levels(mustView(t, tree, root, ViewOpts{Depth: 10, Limit: 60})); n != 9 {
+		t.Fatalf("a folder eight levels down holds a file nine levels down: depth 10 should reach it, got %d levels", n)
+	}
+	if n := levels(mustView(t, tree, root, ViewOpts{Depth: 4, Limit: 60})); n != 4 {
+		t.Fatalf("depth 4 means four levels, got %d", n)
+	}
+}
+
 func TestDuplicateExcludeCoversEverythingBelowAFolder(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, "ok", "f.bin"), 2*MiB, 1)

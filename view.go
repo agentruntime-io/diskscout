@@ -6,8 +6,12 @@ package main
 //	ShowFree   on a drive: a block for the free space
 //	ShowUnacc  on a drive: a block for what the disk reports as used but the scan could not see
 //	Filter     only files that match, with folders sized by what matches inside them
+//	MinFrac    inside folders, leave out anything smaller than this share of the view (blocks that small cannot be seen)
+//
+// Folders are opened biggest first, wherever they are in the tree, until Depth, MinFrac or the item Budget stops it.
 
 import (
+	"container/heap"
 	"sort"
 	"strconv"
 	"strings"
@@ -77,6 +81,7 @@ type Crumb struct {
 
 type ViewOpts struct {
 	Depth, Limit, Budget int
+	MinFrac              float64 // 0 leaves nothing out; what is left out is counted in a "+N more" block
 	HideSys              bool
 	ShowFree, ShowUnacc  bool
 	Filter               *Filter
@@ -114,7 +119,8 @@ func (t *Tree) View(path string, o ViewOpts) (Item, []Crumb, bool) {
 	}
 	free, unacc, _ := c.driveExtra(n)
 	it.Size += free + unacc
-	it.Children = c.items(n, path, o.Depth, o.Limit)
+	it.Children = c.items(n, path, o.Limit, 0)
+	c.expand(&it, int64(o.MinFrac*float64(it.Size)))
 	crumbs := []Crumb{{"This PC", ""}}
 	if n != t.Root {
 		var chain []*Node
@@ -204,7 +210,61 @@ func (c *viewCtx) measure(n *Node, base string) meas {
 	return m
 }
 
-func (c *viewCtx) items(n *Node, base string, depth, limit int) []Item {
+// pending is a folder that may still be opened, and how many levels of folders lie above it.
+type pending struct {
+	it    *Item
+	depth int
+}
+
+type pendingHeap []pending
+
+func (h pendingHeap) Len() int { return len(h) }
+func (h pendingHeap) Less(i, j int) bool {
+	if h[i].it.Size != h[j].it.Size {
+		return h[i].it.Size > h[j].it.Size
+	}
+	return h[i].it.Path < h[j].it.Path
+}
+func (h pendingHeap) Swap(i, j int) { h[i], h[j] = h[j], h[i] }
+func (h *pendingHeap) Push(x any)   { *h = append(*h, x.(pending)) }
+func (h *pendingHeap) Pop() any {
+	old := *h
+	x := old[len(old)-1]
+	*h = old[:len(old)-1]
+	return x
+}
+
+// expand nests the folders under root: the biggest first wherever it sits, because the biggest folders are the ones with room
+// on the map for what is inside them. It stops at the depth, at folders smaller than floor, or when the budget is spent, so a
+// small budget goes to the folders that matter instead of whichever happened to come first.
+func (c *viewCtx) expand(root *Item, floor int64) {
+	h := &pendingHeap{}
+	add := func(kids []Item, depth int) {
+		for i := range kids {
+			if kids[i].Kind == "dir" && kids[i].node != nil {
+				heap.Push(h, pending{&kids[i], depth})
+			}
+		}
+	}
+	add(root.Children, 1)
+	for h.Len() > 0 && c.budget > 0 {
+		p := heap.Pop(h).(pending)
+		if p.it.Size < floor {
+			break // the biggest one left is already too small: so is everything else
+		}
+		if p.depth >= c.o.Depth {
+			continue
+		}
+		if kids := c.items(p.it.node, p.it.Path, c.o.Limit, floor); len(kids) > 0 {
+			p.it.Children = kids
+			add(p.it.Children, p.depth+1)
+		}
+	}
+}
+
+// items lists what is directly inside a folder, biggest first: at most limit of them, and none smaller than floor. The rest
+// is counted in one "+N more" block. A folder whose contents are all below floor is left without children (nil).
+func (c *viewCtx) items(n *Node, base string, limit int, floor int64) []Item {
 	n.mu.Lock()
 	dirs := append([]*Node(nil), n.Dirs...)
 	files := append([]FileEnt(nil), n.Files...)
@@ -274,25 +334,27 @@ func (c *viewCtx) items(n *Node, base string, depth, limit int) []Item {
 		}
 	}
 	sort.Slice(out, func(a, b int) bool { return out[a].Size > out[b].Size })
-	if limit > 0 && len(out) > limit {
+	keep := len(out)
+	if limit > 0 && keep > limit {
+		keep = limit
+	}
+	if floor > 0 {
+		if k := sort.Search(len(out), func(i int) bool { return out[i].Size < floor }); k < keep {
+			keep = k
+		}
+		if keep == 0 {
+			return nil
+		}
+	}
+	if keep < len(out) {
 		var sum, cnt int64
-		for _, it := range out[limit:] {
+		for _, it := range out[keep:] {
 			sum += it.Size
 			cnt += it.Files
 		}
-		more := len(out) - limit
-		out = append(out[:limit:limit], Item{Name: "+" + strconv.Itoa(more) + " more", Kind: "small", Size: sum, Files: cnt, Done: true})
+		more := len(out) - keep
+		out = append(out[:keep:keep], Item{Name: "+" + strconv.Itoa(more) + " more", Kind: "small", Size: sum, Files: cnt, Done: true})
 	}
 	c.budget -= len(out)
-	if depth > 1 {
-		for i := range out { // biggest first, so the folders worth looking inside get nested before the budget runs out
-			if c.budget <= 0 {
-				break
-			}
-			if out[i].Kind == "dir" && out[i].node != nil {
-				out[i].Children = c.items(out[i].node, out[i].Path, depth-1, limit/2+2)
-			}
-		}
-	}
 	return out
 }

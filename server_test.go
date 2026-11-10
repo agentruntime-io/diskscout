@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -55,6 +56,26 @@ func (s *testServer) do(t *testing.T, method, path string, body any, mutate ...f
 	defer resp.Body.Close()
 	out, _ := io.ReadAll(resp.Body)
 	return resp, out
+}
+
+func TestTreeParamsStayInRange(t *testing.T) {
+	for _, c := range []struct {
+		query                string
+		depth, limit, budget int
+		minFrac              float64
+	}{
+		{"", 3, 60, 0, 0},
+		{"depth=9&limit=120&budget=2500&min=0.0004", 9, 120, 2500, 0.0004},
+		{"depth=99&limit=9999&budget=99999&min=0.5", 12, 60, 0, 0},
+		{"depth=0&limit=2&budget=5&min=-1", 3, 60, 0, 0},
+		{"depth=x&limit=y&budget=z&min=NaN", 3, 60, 0, 0},
+	} {
+		q, _ := url.ParseQuery(c.query)
+		d, l, b, m := treeParams(q)
+		if d != c.depth || l != c.limit || b != c.budget || m != c.minFrac {
+			t.Errorf("%q: got depth %d limit %d budget %d min %v, want %d %d %d %v", c.query, d, l, b, m, c.depth, c.limit, c.budget, c.minFrac)
+		}
+	}
 }
 
 func TestServerProtections(t *testing.T) {

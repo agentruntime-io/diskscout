@@ -632,16 +632,33 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) tree(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	depth, _ := strconv.Atoi(q.Get("depth"))
-	limit, _ := strconv.Atoi(q.Get("limit"))
-	if depth < 1 || depth > 4 {
+// treeParams reads what the window asks of /api/tree and keeps it in range: how many levels to nest, how many items per
+// folder, how many items in all (0 = the default), and the smallest share of the view worth sending (0 = send everything).
+func treeParams(q url.Values) (depth, limit, budget int, minFrac float64) {
+	depth, _ = strconv.Atoi(q.Get("depth"))
+	limit, _ = strconv.Atoi(q.Get("limit"))
+	budget, _ = strconv.Atoi(q.Get("budget"))
+	minFrac, _ = strconv.ParseFloat(q.Get("min"), 64)
+	if depth < 1 {
 		depth = 3
+	} else if depth > 12 {
+		depth = 12
 	}
 	if limit < 5 || limit > 300 {
 		limit = 60
 	}
+	if budget < 100 || budget > 8000 {
+		budget = 0
+	}
+	if !(minFrac > 0 && minFrac <= 0.02) { // also catches NaN
+		minFrac = 0
+	}
+	return
+}
+
+func (s *Server) tree(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	depth, limit, budget, minFrac := treeParams(q)
 	s.app.mu.RLock()
 	t := s.app.tree
 	s.app.mu.RUnlock()
@@ -650,7 +667,7 @@ func (s *Server) tree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	filter, bad := parseFilter(q.Get("filter"))
-	it, crumbs, ok := t.View(q.Get("path"), ViewOpts{Depth: depth, Limit: limit, HideSys: q.Get("hideSys") == "1",
+	it, crumbs, ok := t.View(q.Get("path"), ViewOpts{Depth: depth, Limit: limit, Budget: budget, MinFrac: minFrac, HideSys: q.Get("hideSys") == "1",
 		ShowFree: q.Get("free") != "0", ShowUnacc: q.Get("unacc") != "0", Filter: filter, Dup: s.app.isDup})
 	if !ok {
 		writeJSON(w, 404, map[string]string{"error": "that folder is not on the map"})

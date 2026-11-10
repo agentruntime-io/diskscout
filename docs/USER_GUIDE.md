@@ -95,6 +95,10 @@ still include them.
   are in.
 - **Back, forward, up** and the **all drives** button are at the top left, and the path you are in is shown as clickable
   pieces.
+- **Detail − / +** (next to the filter box; the `-` and `+` keys do the same) set how much the map shows. Less detail draws only
+  the big blocks and opens a folder only when it is large on screen; more detail draws smaller blocks and opens folders sooner.
+  The biggest folders are opened first, wherever they are, so a folder with a lot in it is never an empty square. The map only
+  draws what it can label, so a very small block shows its name and size when you point at it.
 
 **The map adds up to your drive.** Under **View** you can show or hide:
 

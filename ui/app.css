@@ -144,6 +144,10 @@ main>section{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
 /* ------------------------------------------------------------------ space */
 .toolbar{display:flex;gap:10px;align-items:center;padding:10px 16px 8px;flex:0 0 auto;flex-wrap:wrap}
 .navbtns{display:flex;gap:1px}
+.detailbtns{display:flex;align-items:center;gap:2px;height:32px;padding:0 3px;border:1px solid var(--hair);border-radius:8px;background:var(--panel)}
+.detailbtns .iconbtn{width:26px;height:26px;font-size:17px;line-height:1;font-weight:600}
+.detlevel{padding:0 4px;color:var(--mut);font-size:12.5px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.detlevel b{color:var(--ink);font-weight:650}
 #crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:1px;flex:1 1 240px;min-width:0}
 #crumbs button{background:none;border:0;color:var(--ink2);cursor:pointer;padding:3px 7px;border-radius:6px}
 #crumbs button:hover{background:var(--raised);color:var(--ink)}
@@ -190,8 +194,9 @@ main>section{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
 .mapnote{margin-left:auto;white-space:nowrap}
 
 /* blocks: clean cuts. A file is a solid block in the colour of its kind with a white label. A folder that shows what is inside it
-   is a dark panel with a header strip; one drawn as a single piece is slate. The JS leaves a 2px gap between neighbours. */
-.blk{position:absolute;border-radius:3px;overflow:hidden;cursor:pointer;color:#fff;background:var(--bg);transition:box-shadow .1s}
+   is a dark panel with a header strip; one drawn as a single piece is slate. The JS leaves a 1px gap between neighbours, and the
+   header strip is 13px (HDR in app.js): the data should get the room, not the chrome. */
+.blk{position:absolute;border-radius:2px;overflow:hidden;cursor:pointer;color:#fff;background:var(--bg);transition:box-shadow .1s}
 .blk.file{--bg:var(--c,var(--t-other))}
 .blk.dir{--pbg:var(--dirbg);--hbg:var(--dirhdr);--bg:var(--pbg);color:var(--ink)}
 .blk.dir .blk.dir{--pbg:var(--dirbg2);--hbg:var(--dirhdr2)}
@@ -203,12 +208,16 @@ main>section{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
 .blk.free{--bg:transparent;color:var(--ink2);cursor:default;outline:1.5px dashed var(--axis);outline-offset:-2px}
 .blk.free>.lbl::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--good);margin-right:7px}
 .blk.unacc{--bg:transparent;background-image:repeating-linear-gradient(135deg,var(--hair) 0 2px,transparent 2px 9px);color:var(--ink2);cursor:default;box-shadow:inset 0 0 0 1px var(--hair)}
-.blk>.lbl{position:absolute;left:0;top:0;right:0;padding:3px 6px 0;font-size:11.5px;line-height:16px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
-.blk>.lbl small{margin-left:6px;font:500 10.5px var(--mono);opacity:.75;font-variant-numeric:tabular-nums}
+.blk>.lbl{position:absolute;left:0;top:0;right:0;display:flex;align-items:baseline;gap:5px;padding:2px 5px 0;font-size:11px;line-height:14px;font-weight:500;white-space:nowrap;overflow:hidden;pointer-events:none}
+.blk>.lbl .nm{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}   /* a long name gives way, so the size beside it stays readable */
+.blk>.lbl small{flex:none;font:500 10px var(--mono);opacity:.75;font-variant-numeric:tabular-nums}
+.blk>.lbl.two{flex-direction:column;align-items:stretch;gap:0}   /* a narrow block that is tall enough: the size goes under the name */
 .blk.file>.lbl small{opacity:.85}
-.blk.dir>.lbl{height:16px;padding:0 6px;font-weight:650;background:var(--hbg)}
-.blk.dir.flat>.lbl{height:auto;padding:3px 6px 0;background:none}
-.blk.busy>.lbl::after{content:"\00a0\2026"}
+.blk.dir>.lbl{height:13px;padding:0 5px;font-size:10.5px;line-height:13px;font-weight:600;background:var(--hbg)}
+.blk.dir>.lbl small{font-size:9.5px}
+.blk.dir.flat>.lbl{height:auto;padding:2px 5px 0;font-size:11px;line-height:14px;background:none}
+.blk.dir.flat>.lbl small{font-size:10px}
+.blk.busy>.lbl .nm::after{content:"\00a0\2026"}
 .blk.sys.file,.blk.sys.dir.flat{--bg:var(--t-other);color:#fff}
 .blk.sys>.lbl::before{content:"\2699";margin-right:6px;opacity:.8;font-size:11px}
 .blk:hover:not(:has(.blk:hover)){box-shadow:inset 0 0 0 1.5px color-mix(in oklab,var(--ink) 55%,transparent)}

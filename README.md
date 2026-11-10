@@ -65,6 +65,10 @@ again from the new file: it remembers where the exe is.
 - Folders nest as deep as the pixels allow, each with a slim header (`name - size`), like SpaceSniffer. A folder only opens
   up when its header is a small part of it; smaller ones stay one solid block so the boxes keep their size. Double-click a
   folder to open it, a file to show it in Explorer, right-click for more.
+- **Detail − / +** (next to the filter box, or the `-` and `+` keys). Less detail shows only the big blocks and opens folders
+  later; more detail shows smaller blocks and opens folders sooner. The biggest folders are opened first wherever they are in
+  the tree, so a folder with a lot in it is never left as an empty square. Headers and gaps are kept slim so the map is mostly
+  data. The choice is remembered.
 - A **folder tree** on the right: expand, collapse, walk it with the arrow keys. Back / forward / up / home buttons
   (Alt+Left, Alt+Right, Backspace).
 - **The map adds up to the drive.** Under **View** you can show or hide:

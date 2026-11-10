@@ -46,7 +46,7 @@ const S = {
   kids: new Map(), expanded: new Set(['']), pendingSelect: '', strips: {}, renderedPath: null,
   clean: new Map(),
   groups: new Map(), epoch: -1, rev: 0, gstat: { count: 0, reclaimable: 0 }, dupsDirty: true,
-  typeFilter: '', lastVerify: 0, live: true,
+  typeFilter: '', lastVerify: 0, live: true, detail: 4, fetchArea: 0,
   approvals: [], trusted: false, chatOpen: false, chatAvail: false, chatBusy: false, chatLoaded: false,
 };
 
@@ -100,12 +100,14 @@ function applyPrefs(p) {
   if ('free' in p) S.opts.free = !!p.free;
   if ('unacc' in p) S.opts.unacc = !!p.unacc;
   if ('live' in p) S.live = !!p.live;
+  if ('detail' in p) S.detail = clampDetail(p.detail);
   if (p.sidemode === 'tree' || p.sidemode === 'big') S.sidemode = p.sidemode;
   $('tSys').checked = S.opts.sys; $('tFree').checked = S.opts.free; $('tUnacc').checked = S.opts.unacc;
   if ('hiDup' in p) { $('hiDup').checked = !!p.hiDup; $('map').classList.toggle('hl', !!p.hiDup); }
+  syncDetail();
   setSideMode(S.sidemode, true);
 }
-const savePrefs = () => api('/api/prefs', { sys: S.opts.sys, free: S.opts.free, unacc: S.opts.unacc, hiDup: $('hiDup').checked, sidemode: S.sidemode, live: S.live }).catch(() => {});
+const savePrefs = () => api('/api/prefs', { sys: S.opts.sys, free: S.opts.free, unacc: S.opts.unacc, hiDup: $('hiDup').checked, sidemode: S.sidemode, live: S.live, detail: S.detail }).catch(() => {});
 
 // what the map is filtered by: the text in the box, and the kind picked in the legend
 const effFilter = () => [S.filter, S.typeFilter && 'type:' + S.typeFilter].filter(Boolean).join(' ');
@@ -311,6 +313,34 @@ $('filter').oninput = debounce(e => { S.filter = e.target.value.trim(); S.kids.c
 
 const treeQS = (path, depth, limit) => `path=${encodeURIComponent(path)}&depth=${depth}&limit=${limit}&hideSys=${S.opts.sys ? 0 : 1}&free=${S.opts.free ? 1 : 0}&unacc=${S.opts.unacc ? 1 : 0}&filter=${encodeURIComponent(effFilter())}`;
 
+// ---- how much the map shows. A level sets the smallest block worth asking for (its area on screen), how many items to ask for,
+// and how big a folder must be drawn before its contents are laid out inside it. The folders that get opened are the biggest
+// ones wherever they are, so more detail means smaller blocks and deeper folders, not just one more level everywhere.
+// openW x openH is how big a folder must be drawn before it spends a header strip on showing its contents. Measured on a
+// 1.3 million file scan: at 72x50 only 67% of the map was data (the rest headers and gaps), at 104x70 it is 76%, at 170x120 81%.
+const DETAIL = [
+  { area: 2400, limit: 40, budget: 400, openW: 170, openH: 120 },
+  { area: 1000, limit: 60, budget: 800, openW: 140, openH: 96 },
+  { area: 420, limit: 80, budget: 1500, openW: 120, openH: 80 },
+  { area: 180, limit: 120, budget: 2500, openW: 104, openH: 70 },
+  { area: 80, limit: 160, budget: 4000, openW: 88, openH: 60 },
+  { area: 36, limit: 220, budget: 6000, openW: 72, openH: 50 },
+  { area: 16, limit: 300, budget: 8000, openW: 60, openH: 42 },
+];
+const clampDetail = n => Math.min(DETAIL.length, Math.max(1, Math.round(Number(n)) || 4));
+const mapArea = () => { const m = $('map'); return Math.max(60000, m.clientWidth * m.clientHeight); };
+function mapQS() {
+  const lv = DETAIL[S.detail - 1];
+  return treeQS(S.path, 12, lv.limit) + `&budget=${lv.budget}&min=${Math.min(0.02, lv.area / mapArea()).toFixed(6)}`;
+}
+function syncDetail() { $('detLevel').textContent = S.detail; $('detLess').disabled = S.detail <= 1; $('detMore').disabled = S.detail >= DETAIL.length; }
+function setDetail(n) {
+  n = clampDetail(n); if (n === S.detail) return;
+  S.detail = n; syncDetail(); savePrefs(); renderMap(); scheduleTree(0);   // draw what is here with the new rules, then fetch what they now allow
+}
+$('detLess').onclick = () => setDetail(S.detail - 1); $('detMore').onclick = () => setDetail(S.detail + 1);
+syncDetail();
+
 let treeBusy = false, treeAgain = false, treeTimer = 0, treeLast = 0, kidsLast = 0;
 function scheduleTree(delay = 350) {
   if (S.tab !== 'space') return;
@@ -321,7 +351,8 @@ async function loadTree() {
   if (treeBusy) { treeAgain = true; return; }
   treeBusy = true;
   try {
-    const r = await api('/api/tree?' + treeQS(S.path, 4, 60));
+    S.fetchArea = mapArea();
+    const r = await api('/api/tree?' + mapQS());
     S.node = r.node; S.crumbs = r.crumbs; S.treeRev = r.rev; S.haveTree = true; S.complete = r.complete;
     renderFilterNote(r.filterBad || []);
     renderSpace(); refreshStrips();
@@ -382,24 +413,29 @@ function squarify(items, x, y, w, h0) {
 }
 
 const els = new Map();   // path -> block element, for the selection outline
+const HDR = 13;           // the header strip of a folder that shows what is inside it: slim, so the data gets the room
 function block(item, x, y, w, h0, idx) {
-  const gap = w > 8 && h0 > 8 ? 1 : 0;   // the 2px of surface between neighbours: 1px taken from each block
+  const gap = w > 6 && h0 > 6 ? 1 : 0;   // 1px of surface between neighbours, taken from each block's right and bottom edge
   const x0 = Math.round(x), y0 = Math.round(y);
-  const left = x0 + gap, top = y0 + gap, wd = Math.max(1, Math.round(x + w) - x0 - 2 * gap), ht = Math.max(1, Math.round(y + h0) - y0 - 2 * gap);
+  const left = x0, top = y0, wd = Math.max(1, Math.round(x + w) - x0 - gap), ht = Math.max(1, Math.round(y + h0) - y0 - gap);
   const d = h('div', { class: `blk ${item.kind}` + (item.kind === 'file' ? ' t-' + typeOfItem(item) : item.kind === 'dir' ? ' t-' + (item.dom || 'other') : '') + (item.dup ? ' dup' : '') + (item.sys ? ' sys' : '') + (item.kind === 'dir' && item.dom && item.dom !== 'other' && item.pure >= 0.6 ? ' pure' : '') + (item.kind === 'dir' && !item.done ? ' busy' : '') + (item.path && S.clean.has(item.path) ? ' tag' : '') });
   d.style.cssText = `left:${left}px;top:${top}px;width:${wd}px;height:${ht}px`;
   if (idx !== undefined) d.style.setProperty('--i', Math.min(idx, 45));
   d._it = item; if (item.path) els.set(item.path, d);
-  // a label is only worth drawing if it can show enough letters to mean something
-  const room = Math.floor((wd - (item.kind === 'dir' ? 16 : 16)) / 6.9);
-  if (wd >= 44 && ht >= 17 && room >= Math.min(item.name.length, 5)) {
-    const l = h('div', { class: 'lbl', text: item.name });
-    if ((ht >= 32 && wd >= 70 && !(item.kind === 'dir' && item.children)) || (item.kind === 'dir' && wd >= 110)) l.append(h('small', { text: fmt(item.size) }));
+  const lv = DETAIL[S.detail - 1];
+  const kids = item.kind === 'dir' && item.children ? item.children.filter(c => c.size > 0) : [];
+  const open = kids.length > 0 && wd >= lv.openW && ht >= lv.openH;   // a folder opens only when its header is a small part of it
+  // a label is only worth drawing if it can show enough letters to mean something; where there is room the size sits beside
+  // the name (a long name gives way to it), or under it in a narrow block that is tall enough
+  const room = Math.floor((wd - 16) / 6.9);
+  if (wd >= 44 && ht >= 16 && room >= Math.min(item.name.length, 5)) {
+    const l = h('div', { class: 'lbl' }, h('span', { class: 'nm', text: item.name }));
+    if (wd >= 64) { if (!open && ht >= 32 && wd < 120) l.classList.add('two'); l.append(h('small', { text: fmt(item.size) })); }
     d.append(l);
   }
-  const kids = item.kind === 'dir' && item.children ? item.children.filter(c => c.size > 0) : [];
-  if (kids.length && wd >= 84 && ht >= 60) {   // a folder opens only when its header is a small part of it
-    for (const r of squarify(kids, 1, 16, wd - 2, ht - 17)) if (r.w >= 3 && r.h >= 3) d.append(block(r.item, r.x, r.y, r.w, r.h));
+  if (open) {
+    const minSide = S.detail >= 5 ? 2 : 3;
+    for (const r of squarify(kids, 1, HDR, wd - 1, ht - HDR)) if (r.w >= minSide && r.h >= minSide) d.append(block(r.item, r.x, r.y, r.w, r.h));
   } else if (item.kind === 'dir') d.classList.add('flat');
   return d;
 }
@@ -421,12 +457,17 @@ function renderMap() {
   const items = (S.node.children || []).filter(i => i.size > 0);
   if (!items.length) { showMsg(effFilter() ? 'Nothing matches the filter here.' : S.node.done ? 'This folder is empty.' : 'Reading this folder…'); return; }
   const W = map.clientWidth, H = map.clientHeight, frag = document.createDocumentFragment(); let n = 0;
-  for (const r of squarify(items, 4, 4, W - 8, H - 8)) if (r.w >= 2 && r.h >= 2) frag.append(block(r.item, r.x, r.y, r.w, r.h, n++));
+  for (const r of squarify(items, 4, 4, W - 7, H - 7)) if (r.w >= 2 && r.h >= 2) frag.append(block(r.item, r.x, r.y, r.w, r.h, n++));
   map.append(frag);
   if (S.pendingSelect && els.has(S.pendingSelect)) { select(els.get(S.pendingSelect)._it, els.get(S.pendingSelect)); S.pendingSelect = ''; }
   else if (S.sel && S.sel.path && els.has(S.sel.path)) { S.selEl = els.get(S.sel.path); S.selEl.classList.add('sel'); }
 }
-new ResizeObserver(() => { if (S.tab === 'space' && S.node) { clearTimeout(window._rz); window._rz = setTimeout(renderMap, 120); } }).observe($('mapwrap'));
+new ResizeObserver(() => {
+  if (S.tab === 'space' && S.node) {
+    clearTimeout(window._rz);
+    window._rz = setTimeout(() => { renderMap(); if (S.fetchArea && Math.abs(mapArea() / S.fetchArea - 1) > 0.25) scheduleTree(0); }, 120);   // a much bigger map has room for more than was asked for
+  }
+}).observe($('mapwrap'));
 
 // ---- the side panel: a folder tree you can walk, or the largest items here
 function setSideMode(mode, quiet) {
@@ -593,6 +634,8 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'Enter' && S.sel) activate(S.sel);
   else if (e.key === 'Delete' && REAL(S.sel)) isBin(S.sel) ? confirmEmptyBin(S.sel) : confirmTrash(S.sel);
   else if ((e.key === 't' || e.key === 'T') && REAL(S.sel)) toggleClean(S.sel);
+  else if (e.key === '+' || e.key === '=') setDetail(S.detail + 1);
+  else if (e.key === '-' || e.key === '_') setDetail(S.detail - 1);
   else if (e.key === 'Escape') select(null, null);
 });
 
