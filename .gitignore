@@ -9,6 +9,9 @@ commands.log
 diskscout.log
 connection.json
 
+# local-only working files: the launch video and its build scripts, screenshots, drafts (the banner the README uses is in docs/banner)
+/media/
+
 # editors and OS
 .vscode/
 .idea/
