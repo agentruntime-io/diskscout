@@ -1377,7 +1377,11 @@ function renderTable(head, aligns, rows) {
   const cell = (tag, text, i) => {
     const c = h(tag), plain = text.replace(/`/g, '');
     if (aligns[i] === 'right' || (aligns[i] !== 'left' && NUMERIC.test(plain))) c.className = 'num'; else if (aligns[i] === 'center') c.className = 'ctr';
-    inline(c, text); if (tag === 'td') c.setAttribute('data-label', (head[i] || '').replace(/`/g, '')); return c;
+    if (tag === 'td') {   // the value sits in one wrapper so the card layout can treat it as a single grid item
+      const v = h('span', { class: 'v' }); inline(v, text); c.append(v);
+      c.setAttribute('data-label', (head[i] || '').replace(/`/g, '')); if (!text.trim()) c.classList.add('empty');
+    } else inline(c, text);
+    return c;
   };
   const table = h('table', null,
     h('thead', null, h('tr', null, ...head.map((t, i) => cell('th', t, i)))),

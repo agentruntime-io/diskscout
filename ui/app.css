@@ -487,17 +487,21 @@ body.chat-open #top,body.chat-open main{margin-right:var(--chatw)}
 .sz-m,.sz-s{color:var(--ink)}
 .sz-xs{color:var(--mut);font-weight:500}
 @container (max-width: 540px){
-  .mdtable table,.mdtable tbody,.mdtable tr,.mdtable td{display:block;width:100%}
+  .mdtable table,.mdtable tbody{display:block;width:100%}
   .mdtable thead{display:none}
-  .mdtable tr{padding:9px 12px;border-bottom:1px solid var(--hair)}
+  /* each row is a card: a grid with the labels in one column and the values in the other, so a label that wraps onto several
+     lines makes its row taller instead of spilling over the next card. A cell has no box of its own here (display:contents):
+     its ::before label and its .v value are the grid items. The value is one wrapper because every text fragment, path link
+     and `code` chip in it would otherwise become its own squeezed column. */
+  .mdtable tr{display:grid;grid-template-columns:minmax(4.5em,7.5em) minmax(0,1fr);column-gap:.5em;align-items:baseline;padding:9px 12px;border-bottom:1px solid var(--hair)}
   .mdtable tr:last-child{border-bottom:0}
-  /* a cell is ordinary flowing text with its label hanging in the margin. (It must not be a flex row: every text
-     fragment, path link and `code` chip in it would become its own squeezed column.) */
-  .mdtable td{position:relative;padding:2px 0 2px 5.8em;border:0;text-align:left;min-width:0;overflow-wrap:anywhere}
-  .mdtable td::before{content:attr(data-label);position:absolute;left:0;top:3px;width:5.4em;color:var(--mut);font-size:11.5px;line-height:1.45}
-  .mdtable td:first-child{font-weight:600;padding-left:0;padding-bottom:3px}
+  .mdtable td{display:contents}
+  .mdtable td::before{content:attr(data-label);padding:2px 0;color:var(--mut);font-size:11.5px;line-height:1.45;overflow-wrap:anywhere}
+  .mdtable td>.v{padding:2px 0;min-width:0;overflow-wrap:anywhere;text-align:left;white-space:normal}
+  .mdtable td:first-child{display:block;grid-column:1 / -1;font-weight:600;padding:0 0 3px}
   .mdtable td:first-child::before{display:none}
-  .mdtable td.num,.mdtable td.ctr{white-space:normal;text-align:left}
+  .mdtable td:first-child>.v{padding:0}
+  .mdtable td.empty{display:none}   /* nothing to show: no label hanging there on its own */
 }
 
 /* ------------------------------------------------------------------ responsive and motion */
